@@ -161,13 +161,26 @@ def action_for(movement, user):
         return "Certify return"
     elif status == Status.PENDING_SO and user.has_perm("movements.so_forward_movement"):
         return "Mark to DA"
-    elif status == Status.PENDING_DA and user.has_perm("movements.da_complete_movement"):
+    elif status == Status.PENDING_DA and user.has_perm("movements.da_complete_movement") and (
+        user.is_superuser or not movement.assigned_da_id or movement.assigned_da_id == user.pk
+    ):
         return "Complete entry"
+    elif status == Status.PENDING_SO_CLOSE and user.has_perm("movements.so_forward_movement"):
+        return "Verify and close"
     return ""
 
 
+def can_reject(movement, user):
+    # Once the DA has updated the register the change cannot be rejected, only closed.
+    return movement.workflow_status != Status.PENDING_SO_CLOSE and bool(action_for(movement, user))
+
+
+def default_lot_name(movement):
+    return f"LOT - {movement.material_category.upper()}" if movement.material_category else ""
+
+
 def update_return_details(movement, data):
-    for field in ("return_clause", "material_category", "return_nature"):
+    for field in ("return_clause", "material_category"):
         if data.get(field):
             setattr(movement, field, data[field])
     if data.get("remarks"):
@@ -191,9 +204,10 @@ def complete_movement(movement, asset, user, data):
     if (asset.current_status != expected_status or asset.current_custodian_id != movement.from_employee_id
             or asset.current_location_id != movement.from_location_id or asset.division_id != movement.from_division_id):
         raise ValidationError("The asset changed after submission. Reject this request and submit a new one.")
+    accessories = []
     if movement.include_accessories:
-        accessories = asset.accessories.select_for_update().filter(is_active=True).exclude(current_status__in=CLOSED_STATUSES)
-        for accessory in accessories.order_by("pk"):
+        accessories = list(asset.accessories.select_for_update().filter(is_active=True).exclude(current_status__in=CLOSED_STATUSES).order_by("pk"))
+        for accessory in accessories:
             if accessory.current_status in {Asset.Status.OUTSIDE, Asset.Status.RETURN_PENDING} or pending_movements(accessory.movements.all()).exists():
                 raise ValidationError("An attached accessory is outside or has a pending movement.")
 
@@ -209,12 +223,12 @@ def complete_movement(movement, asset, user, data):
             return_from_division=movement.return_from_division, return_clause=movement.return_clause,
             return_nature=movement.return_nature, material_category=movement.material_category, **common,
         )
-        lot_name = data.get("lot_name") or (
-            f"LOT - {movement.material_category.upper()}"
-            if movement.return_nature == AssetMovement.ReturnNature.NON_RETURNABLE else ""
-        )
-        if lot_name:
-            record, created = DisposalRecord.objects.get_or_create(asset=asset, defaults={"lot_name": lot_name})
+        # Every returned item goes into a disposal lot (by material category unless the DA names one),
+        # so the Disposal tab can list it for sale.
+        lot_name = data.get("lot_name") or default_lot_name(movement)
+        # Accessories returned with the main item go into the same lot.
+        for item in [asset, *accessories] if lot_name else []:
+            record, created = DisposalRecord.objects.get_or_create(asset=item, defaults={"lot_name": lot_name})
             if not created and record.status == DisposalRecord.Status.PROPOSED:
                 record.lot_name = lot_name
                 record.save(update_fields=["lot_name", "updated_at"])
@@ -225,7 +239,8 @@ def complete_movement(movement, asset, user, data):
         )
     movement.approved_by = user
     movement.da_completed_by = user
-    movement.workflow_status = Status.COMPLETED
+    # The finished job goes straight back to SO-Stores to verify and close.
+    movement.workflow_status = Status.PENDING_SO_CLOSE
 
 
 @transaction.atomic
@@ -234,7 +249,7 @@ def advance_movement(*, movement, user, expected_status, data, reject=False):
     movement = AssetMovement.objects.select_for_update().get(pk=movement.pk)
     if movement.workflow_status != expected_status:
         raise ValidationError("This request has already advanced. Reload the movements list.")
-    if not action_for(movement, user):
+    if not action_for(movement, user) or (reject and not can_reject(movement, user)):
         raise PermissionDenied
     status = movement.workflow_status
     is_return = movement.movement_type == AssetMovement.Type.RETURN
@@ -268,13 +283,22 @@ def advance_movement(*, movement, user, expected_status, data, reject=False):
         movement.ca_certified_by = user
         movement.workflow_status = Status.PENDING_SO
     elif status == Status.PENDING_SO:
+        assigned_da = data.get("assigned_da")
+        if assigned_da is None or not assigned_da.has_perm("movements.da_complete_movement"):
+            raise ValidationError("Choose the Dealing Assistant (DA) who should complete this entry.")
         if is_return:
             update_return_details(movement, data)
             choose_stock_location(movement, data.get("stock_location"))
         movement.so_marked_by = user
+        movement.assigned_da = assigned_da
         movement.workflow_status = Status.PENDING_DA
     elif status == Status.PENDING_DA:
         complete_movement(movement, asset, user, data)
+    elif status == Status.PENDING_SO_CLOSE:
+        if data.get("remarks"):
+            movement.remarks = "\n".join(filter(None, (movement.remarks, data["remarks"])))
+        movement.so_closed_by = user
+        movement.workflow_status = Status.COMPLETED
     movement.save()
     audit(
         actor=user, action="MOVEMENT_WORKFLOW", obj=movement,

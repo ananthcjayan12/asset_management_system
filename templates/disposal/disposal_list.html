@@ -1,16 +1,30 @@
 {% extends "base.html" %}{% block content %}
-<div class="d-flex justify-content-between mb-3"><h1 class="h3">Disposal and write-off</h1>{% if perms.disposal.add_disposalrecord %}<a class="btn btn-primary" href="{% url 'disposal:create' %}">New record</a>{% endif %}</div>
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="h3 mb-0">Disposal and write-off</h1>
+  {% if tab != 'returns' %}<div class="d-flex gap-2">
+    {% if perms.disposal.dispose_items %}<a class="btn btn-success" href="{% url 'disposal:cart' %}">Disposal cart <span class="badge text-bg-light">{{ cart_count }}</span></a>{% endif %}
+    {% if perms.disposal.add_disposalrecord %}<a class="btn btn-outline-primary" href="{% url 'disposal:create' %}">New record</a>{% endif %}
+  </div>{% endif %}
+</div>
 <ul class="nav nav-tabs mb-3">
-  <li class="nav-item"><a class="nav-link {% if tab != 'returns' %}active{% endif %}" href="?tab=records">Disposal records</a></li>
+  <li class="nav-item"><a class="nav-link {% if tab != 'returns' %}active{% endif %}" href="?tab=disposal">Disposal</a></li>
   <li class="nav-item"><a class="nav-link {% if tab == 'returns' %}active{% endif %}" href="?tab=returns">Stores returns</a></li>
 </ul>
 {% if tab == 'returns' %}
+<p class="text-muted">Items returned to stores by the indenter through the Stores return workflow. Entries come only from that workflow.</p>
 <div class="row g-3 mb-3">
   {% for label,count in category_counts %}
   <div class="col-sm-4"><div class="card"><div class="card-body">
-    <div class="text-muted">{{ label }}</div><strong class="fs-4">{{ count }}</strong>
+    <div class="text-muted">{{ label }} returns</div><strong class="fs-4">{{ count }}</strong>
   </div></div></div>
   {% endfor %}
+</div>
+<div class="card mb-3"><div class="card-header fw-semibold">Items available for disposal, by lot</div>
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead><tr><th>Lot</th><th class="text-end">Items available for disposal</th></tr></thead>
+    <tbody>{% for lot_name,total in lot_summary %}<tr><td>{{ lot_name }}</td><td class="text-end fw-semibold">{{ total }}</td></tr>
+    {% empty %}<tr><td colspan="2" class="text-muted">No returned items are waiting for disposal.</td></tr>{% endfor %}</tbody>
+  </table></div>
 </div>
 <form class="mb-3 d-flex gap-2 flex-wrap align-items-center">
   <input type="hidden" name="tab" value="returns">
@@ -27,30 +41,69 @@
   <button class="btn btn-outline-primary">Filter</button>
 </form>
 <div class="table-responsive"><table class="table table-hover">
-<thead><tr><th>Asset / NC No.</th><th>Description</th><th>Category</th><th>Return type</th><th>Return clause</th><th>Workflow status</th><th>Returned by</th><th>Stores location</th><th>Lot</th></tr></thead>
+<thead><tr><th>Asset / NC No.</th><th>Description</th><th>Category</th><th>Return clause</th><th>Workflow status</th><th>Returned by</th><th>Stores location</th><th>Lot</th><th>Disposal</th></tr></thead>
 <tbody>
 {% for movement in returns %}
   <tr>
     <td><a href="{% url 'assets:detail' movement.asset_id %}">{{ movement.asset.display_code }}</a><br><small>{{ movement.asset.nc_no|default:"-" }}</small></td>
     <td>{{ movement.asset.brief_description }}</td>
     <td>{{ movement.get_material_category_display|default:"-" }}</td>
-    <td>{{ movement.get_return_nature_display|default:"-" }}</td>
     <td>{{ movement.return_clause|default:"-" }}</td>
     <td>{{ movement.get_workflow_status_display }}</td>
     <td>{{ movement.return_from_name|default:movement.from_employee|default:"-" }}</td>
     <td>{{ movement.to_location|default:"-" }}</td>
-    <td>{% if movement.workflow_status == 'COMPLETED' %}
-      {% if movement.asset.disposal_record %}
-        {{ movement.asset.disposal_record.lot_name|default:"-" }}
-        {% if perms.disposal.classify_lot and perms.disposal.change_disposalrecord %}<a href="{% url 'disposal:update' movement.asset.disposal_record.pk %}">Edit lot</a>{% endif %}
-      {% elif perms.disposal.classify_lot and perms.disposal.add_disposalrecord and movement.asset.current_status == 'IN_STOCK' %}
-        <a href="{% url 'disposal:create' %}?asset={{ movement.asset_id }}">Classify into lot</a>
-      {% endif %}
-    {% endif %}</td>
+    <td>{% if movement.workflow_status == 'COMPLETED' %}{{ movement.asset.disposal_record.lot_name|default:"-" }}{% else %}-{% endif %}</td>
+    <td>{% if movement.workflow_status == 'COMPLETED' %}{% if movement.asset.disposal_record and movement.asset.disposal_record.status != 'PROPOSED' and movement.asset.disposal_record.status != 'APPROVED' %}{{ movement.asset.disposal_record.get_status_display }}{% elif movement.asset.current_status == 'IN_STOCK' or movement.asset.current_status == 'UNDER_DISPOSAL' %}Available{% else %}{{ movement.asset.get_current_status_display }}{% endif %}{% else %}-{% endif %}</td>
   </tr>
 {% empty %}<tr><td colspan="9">No matching Stores returns.</td></tr>{% endfor %}
 </tbody></table></div>
 {% else %}
-<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Asset</th><th>Status</th><th>Lot</th><th>File no.</th><th>Auction ID</th><th>Buyer</th><th>Sale value</th><th></th></tr></thead><tbody>{% for r in records %}<tr><td><a href="{% url 'assets:detail' r.asset.pk %}">{{ r.asset.display_code }}</a></td><td>{{ r.get_status_display }}</td><td>{{ r.lot_name }}</td><td>{{ r.disposal_file_no }}</td><td>{{ r.auction_id }}</td><td>{{ r.h1_buyer }}</td><td>{{ r.realized_sale_value|default:"-" }}</td><td>{% if perms.disposal.change_disposalrecord %}<a href="{% url 'disposal:update' r.pk %}">Edit</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="8">No disposal records.</td></tr>{% endfor %}</tbody></table></div>
+{% if available is not None %}
+<div class="card mb-4">
+  <div class="card-header fw-semibold">Items available for disposal (from Stores returns)</div>
+  <div class="card-body pb-0">
+    <form class="d-flex gap-2 flex-wrap align-items-center mb-3">
+      <input type="hidden" name="tab" value="disposal">
+      <label for="lot" class="fw-semibold">Lot</label>
+      <select id="lot" name="lot" class="form-select w-auto">
+        <option value="">All lots</option>
+        {% for l in lots %}<option value="{{ l|default:'-' }}" {% if lot and lot == l or lot == '-' and not l %}selected{% endif %}>{{ l|default:"Not yet in a lot" }}</option>{% endfor %}
+      </select>
+      <label for="category" class="fw-semibold">Category</label>
+      <select id="category" name="category" class="form-select w-auto">
+        <option value="">All categories</option>
+        {% for v,l in categories %}<option value="{{ v }}" {% if category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}
+      </select>
+      <input type="search" name="q" value="{{ q }}" class="form-control w-auto" placeholder="Search code, NC No., description">
+      <button class="btn btn-outline-primary">Filter</button>
+    </form>
+  </div>
+  <form method="post" action="{% url 'disposal:cart_add' %}">{% csrf_token %}
+    <input type="hidden" name="next" value="{{ list_url }}">
+    <div class="table-responsive"><table class="table table-hover mb-0" id="available-items">
+      <thead><tr>
+        {% if perms.disposal.dispose_items %}<th><input class="form-check-input" type="checkbox" data-check-all="#available-items" aria-label="Select all"></th>{% endif %}
+        <th>Asset / NC No.</th><th>Description</th><th>Category</th><th>Return clause</th><th>Lot</th><th>Returned by</th><th>Returned on</th><th class="text-end">Book value</th><th></th>
+      </tr></thead>
+      <tbody>{% for a in available %}<tr>
+        {% if perms.disposal.dispose_items %}<td>{% if a.pk in cart_ids %}<span class="badge text-bg-success">In cart</span>{% else %}<input class="form-check-input" type="checkbox" name="asset" value="{{ a.pk }}" data-check-item aria-label="Select {{ a.display_code }}">{% endif %}</td>{% endif %}
+        <td><a href="{% url 'assets:detail' a.pk %}">{{ a.display_code }}</a><br><small>{{ a.nc_no|default:"-" }}</small></td>
+        <td>{{ a.brief_description }}</td>
+        <td>{{ a.category|default:"-" }}</td><td>{{ a.clause|default:"-" }}</td>
+        <td>{{ a.lot|default:"Not yet in a lot" }}</td>
+        <td>{{ a.returned_by|default:"-" }}</td><td>{{ a.returned_on|date:"d-m-Y"|default:"-" }}</td>
+        <td class="text-end">{{ a.book_value|default:"-" }}</td>
+        <td>{% if a.disposal_record and perms.disposal.classify_lot and perms.disposal.change_disposalrecord %}<a href="{% url 'disposal:update' a.disposal_record.pk %}">Edit lot</a>{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="10" class="text-muted">No returned items are waiting for disposal.</td></tr>{% endfor %}</tbody>
+    </table></div>
+    {% if perms.disposal.dispose_items and available %}<div class="card-footer d-flex gap-2 align-items-center">
+      <button class="btn btn-primary">Add selected to cart</button>
+      <a class="btn btn-outline-success" href="{% url 'disposal:cart' %}">Go to cart ({{ cart_count }})</a>
+    </div>{% endif %}
+  </form>
+</div>
+{% endif %}
+<h2 class="h5">{% if available is not None %}Disposed items{% else %}Disposal records{% endif %}</h2>
+<div class="table-responsive"><table class="table table-hover"><thead><tr><th>Asset</th><th>Status</th><th>Lot</th><th>File no.</th><th>Auction ID</th><th>Buyer</th><th>Sale value</th><th></th></tr></thead><tbody>{% for r in records %}<tr><td><a href="{% url 'assets:detail' r.asset.pk %}">{{ r.asset.display_code }}</a></td><td>{{ r.get_status_display }}</td><td>{{ r.lot_name }}</td><td>{{ r.disposal_file_no }}</td><td>{{ r.auction_id }}</td><td>{{ r.h1_buyer }}</td><td>{{ r.apportioned_sale_value|default:r.realized_sale_value|default:"-" }}</td><td>{% if perms.disposal.change_disposalrecord %}<a href="{% url 'disposal:update' r.pk %}">Edit</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="8">No items disposed of yet.</td></tr>{% endfor %}</tbody></table></div>
 {% endif %}
 {% endblock %}

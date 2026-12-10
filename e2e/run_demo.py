@@ -94,10 +94,10 @@ STEP_DETAILS: dict[str, list[str]] = {
         "Demonstrate the controlled sequence: request, division approval, Stores approval and security outward.",
         "Mark the asset inward and confirm the pass closes and the asset returns to stock.",
     ],
-    "Overdue temporary gate pass left outward for reporting": [
-        "Create a temporary gate pass with an expected return date in the past.",
-        "Approve it and mark it outward.",
-        "Leave it open so the Reports screen can identify it as overdue.",
+    "Back-dated gate pass return refused; overdue pass flagged": [
+        "Try to request a temporary gate pass with an expected return date in the past.",
+        "The request is refused: the return date cannot be a past date.",
+        "The Gate Passes page lists requests first and flags the prepared overdue pass for SO-Stores and Security.",
     ],
     "Permanent gate pass remains outward with no inward action": [
         "Create a permanent gate pass and approve it through Dept HOD, Director and SO-Stores.",
@@ -112,12 +112,12 @@ STEP_DETAILS: dict[str, list[str]] = {
     "Stores returns tab with return clause": [
         "Open Disposal and switch to the Stores returns tab.",
         "Returned items are listed with their Surplus / Obsolete / Unserviceable clause.",
-        "SO-Stores and DA can classify completed returns into disposal lots.",
+        "The tab is view-only and shows how many items each lot has available for disposal.",
     ],
-    "Disposal proposal, approval and auction final outcome": [
-        "Create and save a disposal record for the prepared disposal asset.",
-        "Approve the proposal using the authorized account.",
-        "Record auction details and confirm the asset's final Disposed status.",
+    "Disposal cart: select returned items and sell them": [
+        "Items returned to stores are listed on the Disposal tab with a checkbox.",
+        "Tick the items, add them to the disposal cart and review the cart.",
+        "Enter the auction details once and sell every item in the cart; the assets become Disposed.",
     ],
     "Excel upload, validation preview and confirmed bulk import": [
         "Upload the generated two-row asset workbook.",
@@ -644,7 +644,7 @@ def sign_out(page: Page, tour: Tour) -> None:
 
 
 def click_nav(page: Page, tour: Tour, name: str) -> None:
-    narrated_click(page, tour, page.get_by_role("link", name=name, exact=True), f"Open the {name} module.")
+    narrated_click(page, tour, page.locator("#nav").get_by_role("link", name=name, exact=True), f"Open the {name} module.")
     page.wait_for_load_state("networkidle")
 
 
@@ -811,10 +811,13 @@ def run_feature_tour(page: Page, context: BrowserContext, base_url: str, tour: T
     for action, narration in [
         ("Approve", "Approve as the sending Dept HOD."),
         ("Accept transfer", "Accept the transfer. The same division skips the second HOD approval."),
-        ("Mark to DA", "Forward the transfer as SO-Stores."),
-        ("Complete entry", "Complete the transfer and update the asset custody as DA."),
+        ("Mark to DA", "Choose the DA from the list and forward the transfer as SO-Stores."),
+        ("Complete entry", "Complete the transfer and update the asset custody as the assigned DA."),
+        ("Verify and close", "The finished job is back with SO-Stores, who verifies and closes it."),
     ]:
         movement_action(page, tour, "PWDEMO-TRANS-001", action, narration)
+        if action == "Mark to DA":
+            page.locator("#id_assigned_da").select_option(index=1)
         narrated_click(page, tour, page.get_by_role("button", name=action, exact=True), narration)
     page.get_by_role("row", name=re.compile("PWDEMO-TRANS-001")).get_by_role("link", name=ui_asset_code).click()
     # The location also appears in movement history. Scope these checks to the
@@ -837,15 +840,17 @@ def run_feature_tour(page: Page, context: BrowserContext, base_url: str, tour: T
     page.locator("#id_return_clause").select_option("Surplus")
     page.locator("#id_remarks").fill("PWDEMO UI return")
     page.locator("#id_material_category").select_option("E-Waste")
-    page.locator("#id_return_nature").select_option("RETURNABLE")
     narrated_click(page, tour, page.get_by_role("button", name="Submit request"), "Submit the Stores return.")
     for action, narration in [
         ("Forward to CA", "Forward the return as Dept HOD."),
-        ("Certify return", "Certify the clause, material category and return type as CA."),
-        ("Mark to DA", "Confirm the Stores location and forward the return."),
-        ("Complete entry", "Complete the return and move the asset into stock as DA."),
+        ("Certify return", "Certify the clause and material category as CA."),
+        ("Mark to DA", "Confirm the Stores location, choose the DA and forward the return."),
+        ("Complete entry", "Complete the return, put it in a disposal lot and move the asset into stock as DA."),
+        ("Verify and close", "SO-Stores verifies the DA's entry and closes the return."),
     ]:
         movement_action(page, tour, "PWDEMO-RETURN-001", action, narration)
+        if action == "Mark to DA":
+            page.locator("#id_assigned_da").select_option(index=1)
         narrated_click(page, tour, page.get_by_role("button", name=action, exact=True), narration)
     page.get_by_role("row", name=re.compile("PWDEMO-RETURN-001")).get_by_role("link", name=ui_asset_code).click()
     expect(page.locator("dl").get_by_text("In stock", exact=True)).to_be_visible()
@@ -871,17 +876,19 @@ def run_feature_tour(page: Page, context: BrowserContext, base_url: str, tour: T
     expect(page.locator("dl").get_by_text("PW Demo Central Stores / PW-ST-01", exact=True)).to_be_visible()
     tour.checkpoint(page, "Temporary gate pass: request, Stores approval, outward and inward")
 
-    create_gatepass(
-        page,
-        tour,
-        asset_code="PWDEMO-OVERDUE-001",
-        gatepass_type="TEMPORARY",
-        purpose="PWDEMO overdue reporting scenario",
-        destination="External Calibration Centre",
-        expected_return=today - timedelta(days=5),
-    )
-    approve_and_mark_outward(page, tour)
-    tour.checkpoint(page, "Overdue temporary gate pass left outward for reporting")
+    click_nav(page, tour, "Gate Passes")
+    narrated_click(page, tour, page.get_by_role("link", name="Request gate pass"), "Try a gate pass whose return date is in the past.")
+    page.locator("#id_gatepass_type").select_option("TEMPORARY")
+    page.locator("#id_division").select_option(label="PWDEMO - Playwright Demo Division")
+    page.locator("#id_purpose").fill("PWDEMO back-dated request")
+    page.locator("#id_expected_return_date").fill((today - timedelta(days=5)).isoformat())
+    page.locator("#asset-search").fill("PWDEMO-BASE-001")
+    select_asset_checkbox(page, tour, "PWDEMO-BASE-001")
+    narrated_click(page, tour, page.get_by_role("button", name="Submit request"), "Submit the back-dated request.")
+    expect(page.get_by_text("The expected return date cannot be a past date.")).to_be_visible()
+    click_nav(page, tour, "Gate Passes")
+    expect(page.locator(".alert-warning")).to_contain_text("Overdue temporary gate passes")
+    tour.checkpoint(page, "Back-dated gate pass return refused; overdue pass flagged")
 
     create_gatepass(
         page,
@@ -923,7 +930,8 @@ def run_feature_tour(page: Page, context: BrowserContext, base_url: str, tour: T
     tour.checkpoint(page, "Stores returns tab with return clause")
 
     click_nav(page, tour, "Disposal")
-    narrated_click(page, tour, page.get_by_role("link", name="Disposal records"), "Return to the disposal records tab.")
+    narrated_click(page, tour, page.get_by_role("link", name="Disposal", exact=True).last, "Return to the Disposal tab.")
+    expect(page.locator("#available-items")).to_contain_text(ui_asset_code)
     narrated_click(page, tour, page.get_by_role("link", name="New record"), "Start a new disposal record.")
     tour.action(page, "Select the disposal asset and enter lot, file and book-value information.")
     page.locator("#id_asset").select_option(label="PWDEMO-DISP-001 - Asset for disposal and auction demonstration")
@@ -933,26 +941,24 @@ def run_feature_tour(page: Page, context: BrowserContext, base_url: str, tour: T
     page.locator("#id_financial_year").fill("2026-27")
     page.locator("#id_remarks").fill("PWDEMO disposal proposal")
     narrated_click(page, tour, page.get_by_role("button", name="Save", exact=True), "Save the disposal record in Proposed status.")
-    row = page.locator("tr", has_text="PWDEMO-DISP-001")
-    expect(row.get_by_text("Proposed", exact=True)).to_be_visible()
-    narrated_click(page, tour, row.get_by_role("link", name="Edit"), "Open the proposal for authorized approval.")
-    page.locator("#id_status").select_option("APPROVED")
-    narrated_click(page, tour, page.get_by_role("button", name="Save changes"), "Approve the disposal proposal.")
-    row = page.locator("tr", has_text="PWDEMO-DISP-001")
-    expect(row.get_by_text("Approved", exact=True)).to_be_visible()
-    narrated_click(page, tour, row.get_by_role("link", name="Edit"), "Open the approved record to enter the auction outcome.")
-    tour.action(page, "Enter auction ID, buyer and realized sale values.")
-    page.locator("#id_status").select_option("AUCTIONED")
+    row = page.locator("#available-items tr", has_text="PWDEMO-DISP-001")
+    expect(row).to_contain_text("PWDEMO Lot 01")
+    tour.action(page, "Tick the item to dispose of, like adding it to a shopping cart.")
+    row.get_by_role("checkbox").check()
+    narrated_click(page, tour, page.get_by_role("button", name="Add selected to cart"), "Add the ticked items to the disposal cart.")
+    expect(page.get_by_text("Added 1 item to the disposal cart.")).to_be_visible()
+    narrated_click(page, tour, page.get_by_role("link", name=re.compile("Disposal cart")), "Open the disposal cart.")
+    expect(page.get_by_text("1 item selected")).to_be_visible()
+    tour.action(page, "Enter the auction ID, buyer and total sale value once for everything in the cart.")
     page.locator("#id_auction_id").fill("PWDEMO-AUCTION-001")
     page.locator("#id_h1_buyer").fill("PW Demo Buyer")
     page.locator("#id_realized_sale_value").fill("17500")
-    page.locator("#id_apportioned_sale_value").fill("17500")
-    narrated_click(page, tour, page.get_by_role("button", name="Save changes"), "Save the auction result and finalize the asset as Disposed.")
+    narrated_click(page, tour, page.get_by_role("button", name=re.compile("Confirm disposal")), "Sell the items in the cart.")
     row = page.locator("tr", has_text="PWDEMO-DISP-001")
     expect(row.get_by_text("Auctioned", exact=True)).to_be_visible()
     narrated_click(page, tour, row.get_by_role("link", name="PWDEMO-DISP-001"), "Open the asset to verify its final Disposed status.")
     expect(page.get_by_text("Disposed", exact=True)).to_be_visible()
-    tour.checkpoint(page, "Disposal proposal, approval and auction final outcome")
+    tour.checkpoint(page, "Disposal cart: select returned items and sell them")
 
     click_nav(page, tour, "Import")
     narrated_click(page, tour, page.get_by_role("link", name="Upload workbook"), "Open the bulk-import upload form.")

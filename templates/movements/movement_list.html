@@ -7,6 +7,11 @@
     {% if perms.movements.initiate_return %}<a class="btn btn-outline-primary" href="{% url 'movements:return' %}">Return to stock</a>{% endif %}
   </div>
 </div>
+<ul class="nav nav-pills mb-3 flex-wrap gap-1">
+  {% for key,label,count in tabs %}
+  <li class="nav-item"><a class="nav-link {% if tab == key %}active{% endif %}" href="?tab={{ key }}">{{ label }}{% if count is not None %} <span class="badge {% if key == 'action' and count %}text-bg-danger{% else %}text-bg-secondary{% endif %}">{{ count }}</span>{% endif %}</a></li>
+  {% endfor %}
+</ul>
 <div class="table-responsive">
   <table class="table table-hover">
     <thead><tr><th>Transferred date</th><th>Asset</th><th>Type</th><th>From</th><th>To</th><th>Changes</th><th>Voucher</th><th>Approver</th><th>Status</th><th>Category</th><th>Actions</th></tr></thead>
@@ -19,17 +24,17 @@
         <td>{{ m.from_location|default:"-" }}</td><td>{{ m.to_location|default:"-" }}</td>
         <td>{% if m.changes %}<ul class="change-list">{% for c in m.changes %}<li>{{ c }}</li>{% endfor %}</ul>{% else %}-{% endif %}</td>
         <td>{{ m.voucher_number|default:"-" }}</td><td>{{ m.approved_by|default:"-" }}</td>
-        <td>{{ m.get_workflow_status_display }}{% if m.rejection_reason %}<br><small>{{ m.rejection_reason }}</small>{% endif %}</td>
+        <td>{{ m.get_workflow_status_display }}{% if m.workflow_status == 'PENDING_DA' and m.assigned_da %}<br><small>Assigned to {{ m.assigned_da }}</small>{% endif %}{% if m.rejection_reason %}<br><small>{{ m.rejection_reason }}</small>{% endif %}</td>
         <td>{{ m.get_material_category_display|default:"-" }}</td>
         <td>{% if m.action_label %}
           <a class="btn btn-sm btn-outline-primary" href="{% url 'movements:action' m.pk %}">{{ m.action_label }}</a>
-          <a class="btn btn-sm btn-outline-danger" href="{% url 'movements:action' m.pk %}?reject=1">Reject</a>
+          {% if m.can_reject %}<a class="btn btn-sm btn-outline-danger" href="{% url 'movements:action' m.pk %}?reject=1">Reject</a>{% endif %}
         {% endif %}</td>
       </tr>
-      {% empty %}<tr><td colspan="11">No movements.</td></tr>{% endfor %}
+      {% empty %}<tr><td colspan="11">{% if tab == 'action' %}Nothing is waiting for you.{% else %}No movements.{% endif %}</td></tr>{% endfor %}
     </tbody>
   </table>
 </div>
-{% if page.has_previous %}<a class="btn btn-outline-secondary" href="?page={{ page.previous_page_number }}">Previous</a>{% endif %}
-{% if page.has_next %}<a class="btn btn-outline-secondary" href="?page={{ page.next_page_number }}">Next</a>{% endif %}
+{% if page.has_previous %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+{% if page.has_next %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&page={{ page.next_page_number }}">Next</a>{% endif %}
 {% endblock %}

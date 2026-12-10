@@ -93,7 +93,7 @@ class MovementWorkflowTests(TestCase):
         self.client.force_login(self.staff)
         response = self.client.post(reverse("movements:return"), {
             "asset": asset.pk, "movement_date": timezone.localdate().isoformat(),
-            "material_category": "Furniture", "return_nature": "RETURNABLE", "return_clause": "Surplus",
+            "material_category": "Furniture", "return_clause": "Surplus",
         })
         self.assertRedirects(response, reverse("movements:list"))
         movement = asset.movements.get()
@@ -105,11 +105,11 @@ class MovementWorkflowTests(TestCase):
         self.assertNotContains(self.client.get("/disposal/?tab=returns"), "Staff equipment")
 
         self.action(self.hod, movement, status.PENDING_CA)
-        self.action(self.ca, movement, status.PENDING_SO, material_category="E-Waste",
-                    return_nature="NON_RETURNABLE", return_clause="Obsolete")
+        self.action(self.ca, movement, status.PENDING_SO, material_category="E-Waste", return_clause="Obsolete")
         self.action(self.stores, movement, status.PENDING_DA, material_category="Machinery",
-                    return_nature="NON_RETURNABLE", return_clause="Unserviceable")
-        self.action(self.da, movement, status.COMPLETED, lot_name="Auction lot 1")
+                    return_clause="Unserviceable", assigned_da=self.da.pk)
+        self.action(self.da, movement, status.PENDING_SO_CLOSE, lot_name="Auction lot 1")
+        self.action(self.stores, movement, status.COMPLETED)
         asset.refresh_from_db()
         self.assertEqual(asset.current_status, Asset.Status.IN_STOCK)
         self.assertEqual(asset.current_location, self.stock)
@@ -118,7 +118,7 @@ class MovementWorkflowTests(TestCase):
 
         self.client.force_login(self.staff)
         response = self.client.get("/disposal/", {"tab": "returns", "clause": "Unserviceable", "category": "Machinery"})
-        for text in ("NC-445", "Completed", "Non-returnable", "Auction lot 1"):
+        for text in ("NC-445", "Completed", "Auction lot 1"):
             self.assertContains(response, text)
         self.assertContains(self.client.get("/"), "Your completed Stores returns")
 
@@ -148,12 +148,99 @@ class MovementWorkflowTests(TestCase):
                 self.action(recipient, movement, next_status)
                 if cross_division:
                     self.action(self.receiving_hod, movement, status.PENDING_SO)
-                self.action(self.stores, movement, status.PENDING_DA)
+                self.action(self.stores, movement, status.PENDING_DA, assigned_da=self.da.pk)
                 asset.refresh_from_db()
                 self.assertEqual(asset.current_custodian, self.staff.employee)
-                self.action(self.da, movement, status.COMPLETED)
+                self.action(self.da, movement, status.PENDING_SO_CLOSE)
+                self.action(self.stores, movement, status.COMPLETED)
                 asset.refresh_from_db()
                 accessory.refresh_from_db()
                 self.assertEqual((asset.current_custodian, asset.division, asset.current_location),
                                  (recipient.employee, recipient.employee.division, destination))
                 self.assertEqual(accessory.current_custodian, recipient.employee)
+
+    def submitted_return(self, category="E-Waste"):
+        from django.urls import reverse
+        from django.utils import timezone
+
+        asset = self.asset()
+        self.accessory = Asset.objects.create(brief_description="Keyboard", parent_asset=asset,
+                                              current_custodian=self.staff.employee, current_status=Asset.Status.ASSIGNED)
+        self.client.force_login(self.staff)
+        self.client.post(reverse("movements:return"), {
+            "asset": asset.pk, "movement_date": timezone.localdate().isoformat(),
+            "material_category": category, "return_clause": "Unserviceable", "include_accessories": "on",
+        })
+        return asset, asset.movements.get()
+
+    def test_so_assigns_one_da_and_job_returns_to_so(self):
+        from django.contrib.auth.models import Group
+        from django.urls import reverse
+
+        from apps.disposal.models import DisposalRecord
+        from .models import AssetMovement
+
+        status = AssetMovement.WorkflowStatus
+        other_da = get_user_model().objects.create_user("other-da")
+        other_da.groups.add(Group.objects.get(name="Asset Administrator"))
+        asset, movement = self.submitted_return()
+        self.action(self.hod, movement, status.PENDING_CA)
+        self.action(self.ca, movement, status.PENDING_SO, material_category="E-Waste", return_clause="Obsolete")
+
+        # The SO-Stores list box offers the DAs, and a DA must be chosen.
+        self.client.force_login(self.stores)
+        page = self.client.get(reverse("movements:action", args=[movement.pk]))
+        self.assertContains(page, 'name="assigned_da"')
+        self.assertContains(page, "other-da")
+        self.assertNotContains(page, 'name="return_nature"')
+        response = self.client.post(reverse("movements:action", args=[movement.pk]), {
+            "status": movement.workflow_status, "material_category": "E-Waste", "return_clause": "Obsolete",
+        })
+        self.assertEqual(response.status_code, 200)
+        movement.refresh_from_db()
+        self.assertEqual(movement.workflow_status, status.PENDING_SO)
+
+        self.action(self.stores, movement, status.PENDING_DA, material_category="E-Waste",
+                    return_clause="Obsolete", assigned_da=self.da.pk)
+        self.assertEqual(movement.assigned_da, self.da)
+        # Only the chosen DA can complete the entry.
+        self.client.force_login(other_da)
+        self.assertEqual(self.client.get(reverse("movements:action", args=[movement.pk])).status_code, 403)
+        self.client.force_login(self.da)
+        self.assertContains(self.client.get(reverse("movements:list"), {"tab": "action"}), "Complete entry")
+
+        self.action(self.da, movement, status.PENDING_SO_CLOSE)  # lot left blank -> lot by category
+        self.assertEqual(DisposalRecord.objects.get(asset=asset).lot_name, "LOT - E-WASTE")
+        self.assertEqual(DisposalRecord.objects.get(asset=self.accessory).lot_name, "LOT - E-WASTE")
+        asset.refresh_from_db()
+        self.assertEqual(asset.current_status, Asset.Status.IN_STOCK)
+
+        # Back with SO-Stores: it can be closed but no longer rejected.
+        self.client.force_login(self.stores)
+        listing = self.client.get(reverse("movements:list"), {"tab": "action"})
+        self.assertContains(listing, "Verify and close")
+        self.assertEqual(self.client.get(reverse("movements:action", args=[movement.pk]) + "?reject=1").status_code, 403)
+        self.action(self.stores, movement, status.COMPLETED)
+        self.assertEqual(movement.so_closed_by, self.stores)
+
+    def test_return_form_has_no_returnable_choice(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.staff)
+        self.assertNotContains(self.client.get(reverse("movements:return")), "return_nature")
+
+    def test_transfer_form_fills_in_the_chosen_items_details(self):
+        from django.urls import reverse
+
+        asset = self.asset()
+        destination = Location.objects.create(name="Lab", division=self.receiving)
+        self.client.force_login(self.staff)
+        form_page = self.client.get(reverse("movements:transfer"))
+        self.assertContains(form_page, 'id="asset-autofill"')
+        self.assertContains(form_page, f'data-division="{self.receiving.pk}"')  # destination option
+        self.assertContains(form_page, f'data-division="{self.division.pk}"')  # recipient option
+        details = self.client.get(reverse("movements:asset_details"), {"asset": asset.pk})
+        self.assertContains(details, 'hx-swap-oob="true"')
+        for text in ("NC-445", "initiator", "Sending Division", "filled automatically"):
+            self.assertContains(details, text)
+        self.assertNotContains(self.client.get(reverse("movements:asset_details"), {"asset": destination.pk + 999}), "filled automatically")

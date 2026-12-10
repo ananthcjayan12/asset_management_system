@@ -19,6 +19,37 @@ def visible_gatepasses(user):
     return qs.filter(scope)
 
 
+S = GatePass.Status
+# Tabs on the gate pass page; "Requested" (everything still awaiting approval) comes first.
+GATEPASS_TABS = [
+    ("requested", "Requested", [S.REQUESTED, S.DIVISION_APPROVED, S.PENDING_DIRECTOR, S.DIRECTOR_APPROVED]),
+    ("approved", "Approved - ready at gate", [S.STORES_APPROVED]),
+    ("outside", "Outside", [S.OUTWARD]),
+    ("closed", "Returned / closed", [S.INWARD, S.CLOSED]),
+    ("rejected", "Rejected", [S.REJECTED]),
+    ("all", "All", None),
+]
+
+
+def gatepass_action(gatepass, user):
+    """The step this user can take on the gate pass now, or "" if none."""
+    division_id = getattr(getattr(user, "employee", None), "division_id", None)
+    if gatepass.status == S.REQUESTED and user.has_perm("gatepasses.division_approve_gatepass") and (
+        user.is_superuser or not gatepass.division_id or division_id == gatepass.division_id
+    ):
+        return "Dept HOD approval"
+    if gatepass.status == S.PENDING_DIRECTOR and user.has_perm("gatepasses.director_approve_gatepass"):
+        return "Director approval"
+    if gatepass.status in {S.DIVISION_APPROVED, S.DIRECTOR_APPROVED} and user.has_perm("gatepasses.approve_gatepass"):
+        return "SO-Stores approval"
+    if user.has_perm("gatepasses.security_scan_gatepass"):
+        if gatepass.status == S.STORES_APPROVED:
+            return "Mark outward"
+        if gatepass.status == S.OUTWARD and gatepass.gatepass_type == GatePass.Type.TEMPORARY:
+            return "Mark inward"
+    return ""
+
+
 def gatepass_summary(user):
     qs = visible_gatepasses(user)
     outward = Q(status=GatePass.Status.OUTWARD)

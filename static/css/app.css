@@ -34,3 +34,22 @@ form p input.select-search { width: 100%; }
 .nav-tabs .nav-link { display: block; padding: .5rem 1rem; margin-bottom: -1px; border: 1px solid transparent; border-radius: .375rem .375rem 0 0; color: #0d6efd; text-decoration: none; }
 .nav-tabs .nav-link.active { color: #495057; background: #fff; border-color: #dee2e6 #dee2e6 #fff; }
 .date-input { padding: .45rem .6rem; border: 1px solid #ced4da; border-radius: .375rem; font: inherit; }
+/* Used by the gate pass requests list, movement tabs, transfer fill-in and disposal cart. */
+.d-none { display: none !important; }
+.btn-lg { padding: .55rem 1.1rem; font-size: 1.1rem; }
+.bg-primary { background: #0d6efd !important; } .bg-success { background: #198754 !important; } .bg-light { background: #f8f9fa !important; }
+.text-white { color: #fff !important; } .text-danger { color: #dc3545 !important; }
+.border-primary { border: 1px solid #0d6efd !important; } .border-success { border: 1px solid #198754 !important; }
+.border-top-0 { border-top: 0 !important; } .rounded-top-0 { border-top-left-radius: 0 !important; border-top-right-radius: 0 !important; }
+.badge.text-bg-primary { background: #0d6efd; color: #fff; }
+.alert-warning { background: #fff3cd; color: #664d03; border: 1px solid #ffecb5; }
+.card-footer { padding: .75rem 1rem; background: #fff; border-top: 1px solid #dee2e6; }
+.nav-pills { display: flex; flex-wrap: wrap; list-style: none; padding-left: 0; }
+.nav-pills .nav-link { display: block; padding: .4rem .9rem; border-radius: .375rem; color: #0d6efd; text-decoration: none; }
+.nav-pills .nav-link.active { background: #0d6efd; color: #fff; }
+.nav-pills .nav-link.active .badge.text-bg-secondary { background: #fff; color: #0d6efd; }
+.fs-4 { font-size: 1.5rem; } .fs-6 { font-size: 1rem; } .h5 { font-size: 1.25rem; font-weight: 600; margin-top: .5rem; }
+.p-0 { padding: 0 !important; } .p-3 { padding: 1rem; } .px-2 { padding-left: .5rem; padding-right: .5rem; } .pb-0 { padding-bottom: 0 !important; }
+.float-none { float: none; } .form-label { display: block; font-weight: 600; }
+.form-check-inline { display: inline-flex; align-items: center; gap: .35rem; margin-right: 1rem; }
+.form-check-input { width: 1rem; height: 1rem; }

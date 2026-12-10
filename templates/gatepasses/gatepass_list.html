@@ -1,1 +1,40 @@
-{% extends "base.html" %}{% block content %}<div class="d-flex justify-content-between mb-3"><h1 class="h3">Gate passes</h1>{% if perms.gatepasses.add_gatepass %}<a class="btn btn-primary" href="{% url 'gatepasses:create' %}">Request gate pass</a>{% endif %}</div>{% include "gatepasses/_summary.html" %}<form class="mb-3"><select name="status" class="form-select w-auto" onchange="this.form.submit()"><option value="">All statuses</option>{% for v,l in statuses %}<option value="{{ v }}" {% if selected_status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></form><div class="table-responsive"><table class="table table-hover"><thead><tr><th>No.</th><th>Type</th><th>Status</th><th>Division</th><th>Destination</th><th>Return due</th><th>Requested by</th></tr></thead><tbody>{% for g in page %}<tr><td><a href="{% url 'gatepasses:detail' g.pk %}">{{ g.gatepass_no }}</a></td><td>{{ g.get_gatepass_type_display }}</td><td>{{ g.get_status_display }}</td><td>{{ g.division|default:"-" }}</td><td>{{ g.destination|default:"-" }}</td><td>{{ g.expected_return_date|default:"-" }}</td><td>{{ g.requested_by|default:"-" }}</td></tr>{% empty %}<tr><td colspan="7">No gate passes.</td></tr>{% endfor %}</tbody></table></div>{% endblock %}
+{% extends "base.html" %}{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="h3 mb-0">Gate passes</h1>
+  {% if perms.gatepasses.add_gatepass %}<a class="btn btn-primary btn-lg" href="{% url 'gatepasses:create' %}">Request gate pass</a>{% endif %}
+</div>
+{% include "gatepasses/_overdue_alert.html" %}
+{% if my_actions %}
+<div class="card border-primary mb-4">
+  <div class="card-header bg-primary text-white fw-semibold">Waiting for your action ({{ my_actions|length }})</div>
+  <div class="table-responsive"><table class="table table-hover mb-0">
+    <thead><tr><th>No.</th><th>Type</th><th>Division</th><th>Requested by</th><th>Requested on</th><th>Your step</th></tr></thead>
+    <tbody>{% for g in my_actions %}<tr>
+      <td><a href="{% url 'gatepasses:detail' g.pk %}">{{ g.gatepass_no }}</a></td>
+      <td>{{ g.get_gatepass_type_display }}</td><td>{{ g.division|default:"-" }}</td>
+      <td>{{ g.requested_by|default:"-" }}</td><td>{{ g.created_at|date:"d-m-Y" }}</td>
+      <td><a class="btn btn-sm btn-primary" href="{% url 'gatepasses:detail' g.pk %}">{{ g.action_label }}</a></td>
+    </tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+<ul class="nav nav-tabs mb-0 flex-wrap">
+  {% for key,label,count in tabs %}
+  <li class="nav-item"><a class="nav-link {% if tab == key %}active fw-semibold{% endif %}" href="?tab={{ key }}">{{ label }} <span class="badge {% if key == 'requested' and count %}text-bg-primary{% else %}text-bg-secondary{% endif %}">{{ count }}</span></a></li>
+  {% endfor %}
+</ul>
+<div class="card border-top-0 rounded-top-0 mb-4"><div class="table-responsive"><table class="table table-hover mb-0">
+  <thead><tr><th>No.</th><th>Type</th><th>Status</th><th>Division</th><th>Destination</th><th>Return due</th><th>Requested by</th><th>Requested on</th><th></th></tr></thead>
+  <tbody>{% for g in page %}<tr>
+    <td><a href="{% url 'gatepasses:detail' g.pk %}">{{ g.gatepass_no }}</a></td>
+    <td>{{ g.get_gatepass_type_display }}</td><td>{{ g.get_status_display }}</td>
+    <td>{{ g.division|default:"-" }}</td><td>{{ g.destination|default:"-" }}</td>
+    <td>{{ g.expected_return_date|date:"d-m-Y"|default:"-" }}</td><td>{{ g.requested_by|default:"-" }}</td>
+    <td>{{ g.created_at|date:"d-m-Y" }}</td>
+    <td>{% if g.action_label %}<a class="btn btn-sm btn-outline-primary" href="{% url 'gatepasses:detail' g.pk %}">{{ g.action_label }}</a>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="9">{% if tab == 'requested' %}No gate pass requests are awaiting approval.{% else %}No gate passes.{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if page.has_previous %}<a class="btn btn-outline-secondary" href="?tab={{ tab }}&page={{ page.previous_page_number }}">Previous</a>{% endif %}
+{% if page.has_next %}<a class="btn btn-outline-secondary mb-4" href="?tab={{ tab }}&page={{ page.next_page_number }}">Next</a>{% endif %}
+{% include "gatepasses/_summary_cards.html" %}
+{% endblock %}

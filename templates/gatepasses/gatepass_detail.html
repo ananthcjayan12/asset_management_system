@@ -11,6 +11,7 @@
   </div>
 </div>
 {% if can_reject %}<div id="reject-panel" class="collapse mb-3"><div class="card border-danger"><div class="card-body"><form method="post" action="{% url 'gatepasses:reject' gatepass.pk %}">{% csrf_token %}{{ reject_form.as_p }}<button class="btn btn-danger">Confirm rejection</button></form></div></div></div>{% endif %}
+{% if awaiting_security and not perms.gatepasses.security_scan_gatepass %}<div class="alert alert-info">Waiting for the Security Officer to mark this gate pass {% if gatepass.status == 'OUTWARD' %}inward{% else %}outward{% endif %} at the gate.</div>{% endif %}
 {% if gatepass.status == 'REJECTED' %}<div class="alert alert-danger">Rejected by {{ gatepass.rejected_by|default:"-" }} on {{ gatepass.rejected_at|date:"d-m-Y H:i" }}{% if gatepass.rejection_reason %}: {{ gatepass.rejection_reason }}{% endif %}</div>{% endif %}
 <div class="row g-4"><div class="col-lg-6"><div class="card"><div class="card-header">Request</div><div class="card-body">
   <p><strong>Division:</strong> {{ gatepass.division|default:"-" }}</p>

@@ -178,3 +178,68 @@ class GatePassCLRIWorkflowTests(GatePassApprovalFixtures, TestCase):
                 )
         self.client.force_login(self.requester)
         self.assertNotContains(self.client.get(reverse("core:dashboard")), "Overdue temporary gate passes")
+
+
+class GatePassCorrectionTests(GatePassApprovalFixtures, TestCase):
+    """Corrections from 'Corrections in Asset management software' (Dec 2026)."""
+
+    def post_gatepass(self, user, **data):
+        from django.urls import reverse
+        self.client.force_login(user)
+        return self.client.post(reverse("gatepasses:create"), {
+            "gatepass_type": GatePass.Type.TEMPORARY, "assets": [self.mine.pk], "division": self.div.pk,
+            "purpose": "Repair", **data,
+        })
+
+    def test_return_date_cannot_be_back_dated(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        response = self.post_gatepass(self.requester, expected_return_date=(today - timedelta(days=1)).isoformat())
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "cannot be a past date")
+        self.assertFalse(GatePass.objects.filter(purpose="Repair").exists())
+        self.assertContains(response, 'data-min-date="today"')
+        self.post_gatepass(self.requester, expected_return_date=today.isoformat())
+        self.assertTrue(GatePass.objects.filter(purpose="Repair").exists())
+
+    def test_assets_carry_their_division_for_the_division_filter(self):
+        from django.urls import reverse
+        from django.contrib.auth.models import Permission
+
+        self.stores.user_permissions.add(Permission.objects.get(codename="add_gatepass"),
+                                         Permission.objects.get(codename="view_gatepass"))
+        self.client.force_login(self.stores)
+        page = self.client.get(reverse("gatepasses:create")).content.decode()
+        self.assertIn('data-division-filter="#asset-choices"', page)
+        self.assertIn(f'data-division="{self.other.pk}"', page)
+        self.assertIn(f'data-division="{self.div.pk}"', page)
+
+    def test_requested_passes_are_shown_first_with_pending_actions(self):
+        from django.urls import reverse
+        from django.contrib.auth.models import Permission
+
+        pending = self.make_gatepass()
+        closed = GatePass.objects.create(gatepass_type=GatePass.Type.TEMPORARY, status=GatePass.Status.CLOSED,
+                                         purpose="Old", requested_by=self.requester, division=self.div)
+        self.div_admin.user_permissions.add(Permission.objects.get(codename="view_gatepass"))
+        self.client.force_login(self.div_admin)
+        response = self.client.get(reverse("gatepasses:list"))
+        self.assertEqual(response.context["tab"], "requested")
+        self.assertEqual([gp.pk for gp in response.context["page"]], [pending.pk])
+        self.assertContains(response, "Waiting for your action (1)")
+        self.assertContains(response, "Dept HOD approval")
+        self.assertNotContains(response, closed.gatepass_no)
+        self.assertContains(self.client.get(reverse("gatepasses:list"), {"tab": "closed"}), closed.gatepass_no)
+
+
+class RoleSyncTests(TestCase):
+    def test_roles_are_created_by_migrate_without_bootstrap(self):
+        # The test database is built by migrate, so post_migrate must already have made the groups.
+        from django.contrib.auth.models import Group
+        security = Group.objects.get(name="Security Officer")
+        self.assertTrue(security.permissions.filter(codename="security_scan_gatepass").exists())
+        self.assertTrue(Group.objects.filter(name="Director").exists())
+        for role in ("Stores Officer", "Asset Administrator"):
+            self.assertTrue(Group.objects.get(name=role).permissions.filter(codename="dispose_items").exists())

@@ -35,5 +35,6 @@ class DisposalRecord(TimeStampedModel):
         permissions = [
             ("approve_disposalrecord", "Can approve disposal and write-off"),
             ("classify_lot", "Can classify returned items into disposal lots (Stores)"),
+            ("dispose_items", "Can sell or dispose returned items from the disposal cart"),
         ]
     def __str__(self): return f"Disposal {self.asset.display_code}"

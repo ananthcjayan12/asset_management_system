@@ -1,0 +1,20 @@
+{% include "assets/_asset_summary.html" %}
+<div id="asset-autofill" hx-swap-oob="true">{% if asset %}
+  <fieldset class="border rounded p-3 mb-3 bg-light">
+    <legend class="float-none w-auto px-2 fs-6 fw-semibold mb-0">Current details of the item (filled automatically)</legend>
+    <div class="row g-2 small">
+      <div class="col-sm-6"><label class="form-label mb-0">Description</label><input class="form-control form-control-sm" value="{{ asset.brief_description }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">NC No.</label><input class="form-control form-control-sm" value="{{ asset.nc_no|default:'-' }}{% if asset.nc_date %} ({{ asset.nc_date|date:'d-m-Y' }}){% endif %}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">Transaction ID / RFID</label><input class="form-control form-control-sm" value="{{ asset.transaction_id }}{% if asset.asset_code %} / {{ asset.asset_code }}{% endif %}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">Make / model</label><input class="form-control form-control-sm" value="{{ asset.make }} {{ asset.model }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">From name (custodian)</label><input class="form-control form-control-sm" value="{{ asset.current_custodian.name|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">From employee ID</label><input class="form-control form-control-sm" value="{{ asset.current_custodian.employee_id|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">From division</label><input class="form-control form-control-sm" value="{{ asset.division|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">From location</label><input class="form-control form-control-sm" value="{{ asset.current_location.name|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">Building</label><input class="form-control form-control-sm" value="{{ asset.current_location.building.name|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">Room No.</label><input class="form-control form-control-sm" value="{{ asset.current_location.room_no|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">PIR/DIR</label><input class="form-control form-control-sm" value="{{ asset.inventory_type|default:'-' }}" readonly></div>
+      <div class="col-sm-6"><label class="form-label mb-0">Status</label><input class="form-control form-control-sm" value="{{ asset.get_current_status_display }}" readonly></div>
+    </div>
+  </fieldset>
+{% endif %}</div>

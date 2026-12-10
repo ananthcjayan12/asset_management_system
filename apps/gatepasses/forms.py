@@ -1,4 +1,5 @@
 from django import forms
+from django.utils import timezone
 from apps.assets.access import employee_assets
 from apps.assets.models import Asset
 from apps.core.models import Division
@@ -23,10 +24,16 @@ class GatePassForm(forms.ModelForm):
     class Meta:
         model = GatePass
         fields = ["gatepass_type", "division", "purpose", "destination", "expected_return_date", "remarks", "attachment"]
-        widgets = {"expected_return_date": AppDateInput(), "purpose": forms.Textarea(attrs={"rows": 3}), "remarks": forms.Textarea(attrs={"rows": 2})}
+        widgets = {
+            # The calendar greys out past days; clean() enforces it on the server.
+            "expected_return_date": AppDateInput(attrs={"data-min-date": "today"}),
+            "division": forms.Select(attrs={"data-division-filter": "#asset-choices"}),
+            "purpose": forms.Textarea(attrs={"rows": 3}), "remarks": forms.Textarea(attrs={"rows": 2}),
+        }
     def __init__(self, *args, user, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["assets"].queryset = assets_visible_to(user).select_related("current_custodian")
+        self.fields["division"].help_text = "Only assets of the chosen division are listed below."
         employee = getattr(user, "employee", None)
         if employee and employee.division_id and not manages_gatepass_assets(user):
             self.fields["division"].queryset = Division.objects.filter(pk=employee.division_id)
@@ -34,8 +41,11 @@ class GatePassForm(forms.ModelForm):
             self.fields["division"].required = True
     def clean(self):
         cleaned = super().clean()
-        if cleaned.get("gatepass_type") == GatePass.Type.TEMPORARY and not cleaned.get("expected_return_date"):
+        return_date = cleaned.get("expected_return_date")
+        if cleaned.get("gatepass_type") == GatePass.Type.TEMPORARY and not return_date:
             self.add_error("expected_return_date", "Expected return date is required for a temporary gate pass.")
+        elif return_date and return_date < timezone.localdate():
+            self.add_error("expected_return_date", "The expected return date cannot be a past date.")
         assets = cleaned.get("assets")
         if assets:
             divisions = {asset.division_id or getattr(asset.current_custodian, "division_id", None) for asset in assets}

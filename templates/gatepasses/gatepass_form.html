@@ -8,8 +8,9 @@
     {% if restricted %}<p class="small text-muted mb-1">Only items registered in your name or your division are listed.</p>{% endif %}
     <input id="asset-search" type="search" class="form-control mb-2" placeholder="Search your division's items by code, description or custodian" data-filter-target="#asset-choices" autocomplete="off">
     <div id="asset-choices" class="border rounded p-2" style="max-height: 22rem; overflow-y: auto;">
-      {% for choice in form.assets %}<div data-filter-item>{{ choice.tag }} <label for="{{ choice.id_for_label }}">{{ choice.choice_label }}{% with a=choice.data.value.instance %}{% if a.current_custodian %} <small class="text-muted">({{ a.current_custodian.name }})</small>{% endif %}{% endwith %}</label></div>
+      {% for choice in form.assets %}{% with a=choice.data.value.instance %}<div data-filter-item data-division="{% if a.division_id %}{{ a.division_id }}{% elif a.current_custodian %}{{ a.current_custodian.division_id|default:'' }}{% endif %}">{{ choice.tag }} <label for="{{ choice.id_for_label }}">{{ choice.choice_label }}{% if a.current_custodian %} <small class="text-muted">({{ a.current_custodian.name }})</small>{% endif %}</label></div>{% endwith %}
       {% empty %}<div class="text-muted">No items are registered in your name or division.</div>{% endfor %}
+      {% if form.assets %}<div class="text-muted d-none" data-division-empty>No assets belong to the chosen division.</div>{% endif %}
     </div>
     {{ form.assets.errors }}
   </div>

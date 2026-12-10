@@ -7,18 +7,41 @@ from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.core.exceptions import PermissionDenied
 from .forms import GatePassForm, RejectForm, manages_gatepass_assets
-from .queries import gatepass_summary, visible_gatepasses
+from django.db.models import Count, Q
+from .queries import GATEPASS_TABS, gatepass_action, gatepass_summary, visible_gatepasses
 from .models import GatePass, GatePassItem
 from .services import approve_gatepass, director_approve_gatepass, division_approve_gatepass, mark_outward, mark_inward, reject_gatepass
 
 @login_required
 @permission_required("gatepasses.view_gatepass", raise_exception=True)
 def gatepass_list(request):
-    qs = visible_gatepasses(request.user).select_related("division", "requested_by")
+    user = request.user
+    qs = visible_gatepasses(user).select_related("division", "requested_by")
+    statuses = {key: values for key, _, values in GATEPASS_TABS}
+    tab = request.GET.get("tab", "requested")
+    if tab not in statuses:
+        tab = "requested"
+    counts = qs.aggregate(**{
+        key: Count("pk", filter=Q(status__in=values)) if values else Count("pk") for key, values in statuses.items()
+    })
+    rows = qs.filter(status__in=statuses[tab]) if statuses[tab] else qs
     status = request.GET.get("status", "")
-    if status: qs = qs.filter(status=status)
-    page = Paginator(qs, 25).get_page(request.GET.get("page"))
-    return render(request, "gatepasses/gatepass_list.html", {"page": page, "statuses": GatePass.Status.choices, "selected_status": status, **gatepass_summary(request.user)})
+    if status:  # Old links filtered by one exact status.
+        rows = qs.filter(status=status)
+    open_passes = qs.exclude(status__in=[GatePass.Status.REJECTED, GatePass.Status.INWARD, GatePass.Status.CLOSED])
+    my_actions = []
+    for gatepass in open_passes:
+        gatepass.action_label = gatepass_action(gatepass, user)
+        if gatepass.action_label:
+            my_actions.append(gatepass)
+    page = Paginator(rows, 25).get_page(request.GET.get("page"))
+    for gatepass in page:
+        gatepass.action_label = gatepass_action(gatepass, user)
+    return render(request, "gatepasses/gatepass_list.html", {
+        "page": page, "tab": tab, "my_actions": my_actions,
+        "tabs": [(key, label, counts[key]) for key, label, _ in GATEPASS_TABS],
+        **gatepass_summary(user),
+    })
 
 @login_required
 @permission_required("gatepasses.view_gatepass", raise_exception=True)
@@ -34,6 +57,9 @@ def gatepass_detail(request, pk):
     can_stores_approve = gatepass.status in {GatePass.Status.DIVISION_APPROVED, GatePass.Status.DIRECTOR_APPROVED} and user.has_perm("gatepasses.approve_gatepass")
     return render(request, "gatepasses/gatepass_detail.html", {
         "gatepass": gatepass, "can_reject": can_division_approve or can_director_approve or can_stores_approve,
+        "awaiting_security": gatepass.status == GatePass.Status.STORES_APPROVED or (
+            gatepass.status == GatePass.Status.OUTWARD and gatepass.gatepass_type == GatePass.Type.TEMPORARY
+        ),
         "can_division_approve": can_division_approve, "can_director_approve": can_director_approve,
         "can_stores_approve": can_stores_approve, "reject_form": RejectForm(),
     })

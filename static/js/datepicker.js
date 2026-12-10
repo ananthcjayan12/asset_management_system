@@ -19,6 +19,13 @@
     return null;
   }
   function sameDay(a, b) { return a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate(); }
+  // data-min-date="today" (or a date) blocks earlier days, e.g. a gate pass return date.
+  function minDate(el) {
+    var v = el.getAttribute("data-min-date");
+    if (!v) return null;
+    if (v === "today") { var t = new Date(); return new Date(t.getFullYear(), t.getMonth(), t.getDate()); }
+    return parse(v);
+  }
 
   function close() {
     if (popup) popup.remove();
@@ -48,14 +55,14 @@
       '<button type="button" data-nav="12" title="Next year" aria-label="Next year">&raquo;</button></div>' +
       '<table class="dp-grid"><thead><tr><th>S</th><th>M</th><th>T</th><th>W</th><th>T</th><th>F</th><th>S</th></tr></thead><tbody><tr>';
     var start = new Date(year, month, 1).getDay(), days = new Date(year, month + 1, 0).getDate();
-    var selected = parse(input.value), today = new Date(), cell = 0;
+    var selected = parse(input.value), today = new Date(), cell = 0, min = minDate(input);
     for (; cell < start; cell++) html += "<td></td>";
     for (var d = 1; d <= days; d++, cell++) {
       if (cell && cell % 7 === 0) html += "</tr><tr>";
-      var date = new Date(year, month, d), cls = [];
+      var date = new Date(year, month, d), cls = [], blocked = min && date < min;
       if (sameDay(date, selected)) cls.push("dp-selected");
       if (sameDay(date, today)) cls.push("dp-today");
-      html += '<td><button type="button" data-day="' + d + '" class="' + cls.join(" ") + '">' + d + "</button></td>";
+      html += '<td><button type="button" data-day="' + d + '" class="' + cls.join(" ") + '"' + (blocked ? " disabled" : "") + ">" + d + "</button></td>";
     }
     for (; cell % 7; cell++) html += "<td></td>";
     html += '</tr></tbody></table><div class="dp-foot">' +

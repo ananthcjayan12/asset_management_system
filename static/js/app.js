@@ -46,10 +46,70 @@
     });
   }
 
+  // select[data-division-source]: choosing an option that carries data-division fills the
+  // form's select[data-division-target]. The highest-priority source with a division wins
+  // (the recipient's division beats the destination's).
+  function syncDivision(form) {
+    var target = form.querySelector("select[data-division-target]");
+    if (!target) return;
+    var sources = Array.prototype.slice.call(form.querySelectorAll("select[data-division-source]"));
+    sources.sort(function (a, b) { return +b.getAttribute("data-division-source") - +a.getAttribute("data-division-source"); });
+    for (var i = 0; i < sources.length; i++) {
+      var option = sources[i].selectedOptions[0];
+      if (option && option.getAttribute("data-division")) { target.value = option.getAttribute("data-division"); return; }
+    }
+  }
+
+  // [data-division-filter="#asset-choices"] on a division select: shows only the items in the
+  // target whose data-division matches, and unticks the hidden ones.
+  function filterByDivision(select) {
+    var target = document.querySelector(select.getAttribute("data-division-filter"));
+    if (!target) return;
+    var division = select.value;
+    target.querySelectorAll("[data-division]").forEach(function (item) {
+      var show = !division || item.getAttribute("data-division") === division;
+      item.classList.toggle("d-none", !show);
+      if (!show) item.querySelectorAll("input[type=checkbox]").forEach(function (box) { box.checked = false; });
+    });
+    var empty = target.querySelector("[data-division-empty]");
+    if (empty) empty.classList.toggle("d-none", !!target.querySelector("[data-division]:not(.d-none)"));
+  }
+
+  // [data-check-all="#table"]: ticks or unticks every visible checkbox in the target.
+  function enhanceCheckAll(box) {
+    box.setAttribute("data-check-ready", "");
+    box.addEventListener("change", function () {
+      var target = document.querySelector(box.getAttribute("data-check-all"));
+      if (!target) return;
+      target.querySelectorAll("input[type=checkbox][data-check-item]").forEach(function (item) {
+        if (item.offsetParent !== null) item.checked = box.checked;
+      });
+    });
+  }
+
+  // [data-show-when="field=value"]: shown only while that radio/select in the form has that value.
+  function toggleSections(form) {
+    form.querySelectorAll("[data-show-when]").forEach(function (el) {
+      var rule = el.getAttribute("data-show-when").split("="), field = form.elements[rule[0]];
+      // A radio group comes back as a RadioNodeList whose value is the checked radio's value.
+      el.classList.toggle("d-none", !field || field.value !== rule[1]);
+    });
+  }
+
+  document.addEventListener("change", function (e) {
+    var el = e.target;
+    if (el.form && el.form.querySelector("[data-show-when]")) toggleSections(el.form);
+    if (el.matches && el.matches("select[data-division-source]") && el.form) syncDivision(el.form);
+    if (el.matches && el.matches("select[data-division-filter]")) filterByDivision(el);
+  });
+
   function enhance(root) {
     root = root || document;
     root.querySelectorAll("select[data-searchable]:not([data-search-ready])").forEach(enhanceSelect);
     root.querySelectorAll("[data-filter-target]:not([data-filter-ready])").forEach(enhanceFilter);
+    root.querySelectorAll("[data-check-all]:not([data-check-ready])").forEach(enhanceCheckAll);
+    root.querySelectorAll("select[data-division-filter]").forEach(filterByDivision);
+    root.querySelectorAll("form").forEach(function (form) { if (form.querySelector("[data-show-when]")) toggleSections(form); });
   }
 
   document.addEventListener("htmx:afterSwap", function (e) { enhance(e.target); });

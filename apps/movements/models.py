@@ -25,6 +25,7 @@ class AssetMovement(TimeStampedModel):
         PENDING_CA = "PENDING_CA", "Pending Certifying Authority (CA)"
         PENDING_SO = "PENDING_SO", "Pending SO-Stores"
         PENDING_DA = "PENDING_DA", "Pending Dealing Assistant (DA)"
+        PENDING_SO_CLOSE = "PENDING_SO_CLOSE", "DA done - back with SO-Stores"
         COMPLETED = "COMPLETED", "Completed"
         REJECTED = "REJECTED", "Rejected"
 
@@ -81,7 +82,10 @@ class AssetMovement(TimeStampedModel):
     receiving_hod_approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="receiving_hod_approved_movements")
     ca_certified_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="ca_certified_movements")
     so_marked_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="so_marked_movements")
+    # The DA chosen by SO-Stores; only this DA can complete the entry.
+    assigned_da = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="assigned_movements", verbose_name="Assigned DA")
     da_completed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="da_completed_movements")
+    so_closed_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="so_closed_movements")
     rejected_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="rejected_movements")
 
     class Meta:
@@ -97,6 +101,19 @@ class AssetMovement(TimeStampedModel):
             ("da_complete_movement", "Can complete movement entry as DA"),
         ]
     def __str__(self): return f"{self.asset.display_code} - {self.get_movement_type_display()}"
+
+    @property
+    def trail(self):
+        """Who did each approval step, in order, for the action page."""
+        steps = [
+            ("Requested", self.initiated_by), ("Dept HOD approved", self.hod_approved_by),
+            ("Receiving staff accepted", self.recipient_accepted_by),
+            ("Receiving Dept HOD approved", self.receiving_hod_approved_by),
+            ("CA certified", self.ca_certified_by), ("SO-Stores marked to DA", self.so_marked_by),
+            ("Assigned DA", self.assigned_da), ("DA completed entry", self.da_completed_by),
+            ("SO-Stores verified and closed", self.so_closed_by), ("Rejected", self.rejected_by),
+        ]
+        return [(label, user) for label, user in steps if user]
 
     @property
     def changes(self):

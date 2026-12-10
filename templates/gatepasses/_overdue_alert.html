@@ -1,0 +1,10 @@
+{% if overdue_gatepasses %}
+<div class="alert alert-warning" role="alert">
+  <strong>Overdue temporary gate passes</strong>
+  <ul class="mb-0">
+    {% for gp in overdue_gatepasses %}
+    <li><a href="{% url 'gatepasses:detail' gp.pk %}">{{ gp.gatepass_no }}</a> · Expected {{ gp.expected_return_date|date:"d-m-Y" }}</li>
+    {% endfor %}
+  </ul>
+</div>
+{% endif %}

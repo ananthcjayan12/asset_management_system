@@ -19,6 +19,7 @@ GROUP_PERMISSIONS = {
     "System Administrator": ["add", "change", "delete", "view"],
     "Asset Administrator": [
         "da_complete_movement", "initiate_transfer", "initiate_return", "add_gatepass", "view_gatepass", "classify_lot",
+        "dispose_items",
         "add_asset", "change_asset", "view_asset", "add_procurement",
         "change_procurement", "view_procurement", "add_installation",
         "change_installation", "view_installation", "approve_assetmovement",
@@ -27,7 +28,7 @@ GROUP_PERMISSIONS = {
         "view_importbatch", "add_assetverification", "view_assetverification",
     ],
     "Stores Officer": [
-        "so_forward_movement",
+        "so_forward_movement", "dispose_items",
         "view_asset", "change_asset", "approve_assetmovement",
         "view_assetmovement", "approve_gatepass", "view_gatepass",
         "change_gatepass", "add_disposalrecord", "change_disposalrecord",

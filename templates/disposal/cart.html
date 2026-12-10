@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% block content %}
+<div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+  <h1 class="h3 mb-0">Disposal cart</h1>
+  <a class="btn btn-outline-secondary" href="{% url 'disposal:list' %}?tab=disposal">Add more items</a>
+</div>
+{% if items %}
+<div class="row g-4">
+  <div class="col-lg-7">
+    <div class="card">
+      <div class="card-header d-flex justify-content-between"><span class="fw-semibold">{{ items|length }} item{{ items|length|pluralize }} selected</span>{% if book_total %}<span>Total book value: <strong>{{ book_total }}</strong></span>{% endif %}</div>
+      <div class="table-responsive"><table class="table table-hover mb-0">
+        <thead><tr><th>Asset / NC No.</th><th>Description</th><th>Category</th><th>Lot</th><th class="text-end">Book value</th><th></th></tr></thead>
+        <tbody>{% for a in items %}<tr>
+          <td><a href="{% url 'assets:detail' a.pk %}">{{ a.display_code }}</a><br><small>{{ a.nc_no|default:"-" }}</small></td>
+          <td>{{ a.brief_description }}</td><td>{{ a.category|default:"-" }}</td><td>{{ a.lot|default:"Not yet in a lot" }}</td>
+          <td class="text-end">{{ a.book_value|default:"-" }}</td>
+          <td><form method="post" action="{% url 'disposal:cart_remove' a.pk %}">{% csrf_token %}<button class="btn btn-sm btn-outline-danger">Remove</button></form></td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      <div class="card-footer"><form method="post" action="{% url 'disposal:cart_clear' %}">{% csrf_token %}<button class="btn btn-sm btn-link text-danger p-0">Empty the cart</button></form></div>
+    </div>
+  </div>
+  <div class="col-lg-5">
+    <div class="card border-success">
+      <div class="card-header bg-success text-white fw-semibold">Sell / dispose these items</div>
+      <div class="card-body">
+        <form method="post">{% csrf_token %}
+          {{ form.non_field_errors }}
+          <div class="mb-3"><span class="fw-semibold d-block mb-1">{{ form.outcome.label }}</span>
+            {% for choice in form.outcome %}<div class="form-check form-check-inline">{{ choice.tag }} <label class="form-check-label" for="{{ choice.id_for_label }}">{{ choice.choice_label }}</label></div>{% endfor %}
+            {{ form.outcome.errors }}
+          </div>
+          {% for field in form %}{% if field.name != "outcome" %}
+          <p {% if field.field.section %}data-show-when="outcome={{ field.field.section }}"{% endif %}>{{ field.label_tag }} {{ field }}{% if field.help_text %}<span class="helptext d-block small text-muted">{{ field.help_text }}</span>{% endif %}{{ field.errors }}</p>
+          {% endif %}{% endfor %}
+          <button class="btn btn-success">Confirm disposal of {{ items|length }} item{{ items|length|pluralize }}</button>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+{% else %}
+<div class="alert alert-info">The cart is empty. Tick items on the <a href="{% url 'disposal:list' %}?tab=disposal">Disposal tab</a> and choose “Add selected to cart”.</div>
+{% endif %}
+{% endblock %}

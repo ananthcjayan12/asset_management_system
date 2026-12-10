@@ -5,18 +5,20 @@ cannot remove ordinary application data.
 """
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.db import transaction
+from django.utils import timezone
 
 from apps.assets.models import Asset, Installation, Procurement
 from apps.core.models import AuditEvent, Division, Employee, Location, Section, Supplier
 from apps.core.roles import ensure_groups
 from apps.disposal.models import DisposalRecord
-from apps.gatepasses.models import GatePass
+from apps.gatepasses.models import GatePass, GatePassItem
 from apps.imports_app.models import ImportBatch
 from apps.movements.models import AssetMovement
 
@@ -85,6 +87,8 @@ def prepare_demo_data(
     )
     admin.set_password(admin_password)
     admin.save(update_fields=["password"])
+    # SO-Stores must pick a named DA when marking a movement to DA; the tour's admin plays that DA.
+    admin.groups.add(Group.objects.get(name="Asset Administrator"))
 
     viewer, _ = User.objects.update_or_create(
         username=viewer_username,
@@ -149,6 +153,22 @@ def prepare_demo_data(
             location=office, custodian=custodian, supplier=supplier,
         ),
     }
+
+    # A temporary pass that went out earlier and is now overdue. Requests can no longer be
+    # back-dated, so the overdue scenario is seeded instead of created through the UI.
+    overdue_pass, _ = GatePass.objects.update_or_create(
+        purpose=f"{PREFIX} overdue reporting scenario",
+        defaults={
+            "gatepass_type": GatePass.Type.TEMPORARY, "status": GatePass.Status.OUTWARD, "division": division,
+            "destination": "External Calibration Centre", "requested_by": admin,
+            "expected_return_date": timezone.localdate() - timedelta(days=5),
+            "division_approved_by": admin, "stores_marked_by": admin, "security_out_by": admin,
+            "outward_at": timezone.now() - timedelta(days=10),
+        },
+    )
+    GatePassItem.objects.update_or_create(gatepass=overdue_pass, asset=assets["overdue"], defaults={"outward_scanned": True})
+    assets["overdue"].current_status = Asset.Status.OUTSIDE
+    assets["overdue"].save(update_fields=["current_status", "updated_at"])
 
     return {
         "prefix": PREFIX,

@@ -2,11 +2,24 @@
 {% block content %}
 <h1 class="h3">{{ label }}</h1>
 <p>{{ movement.asset.display_code }} · {{ movement.get_movement_type_display }} · {{ movement.get_workflow_status_display }}</p>
-<form method="post">
-  {% csrf_token %}
-  <input type="hidden" name="status" value="{{ movement.workflow_status }}">
-  {{ form.as_p }}
-  <button class="btn btn-primary">{{ label }}</button>
-  <a class="btn btn-link" href="{% url 'movements:list' %}">Cancel</a>
-</form>
+<div class="row g-4">
+  <div class="col-lg-7">
+    {% if movement.workflow_status == 'PENDING_SO_CLOSE' %}<div class="alert alert-info">The DA has completed the entry and the asset register is updated. Check it and close the job.</div>{% endif %}
+    <form method="post">
+      {% csrf_token %}
+      <input type="hidden" name="status" value="{{ movement.workflow_status }}">
+      {{ form.as_p }}
+      <button class="btn btn-primary">{{ label }}</button>
+      <a class="btn btn-link" href="{% url 'movements:list' %}">Cancel</a>
+    </form>
+  </div>
+  <div class="col-lg-5">
+    <div class="card"><div class="card-header">Approval trail</div>
+      <ul class="list-group list-group-flush">
+        {% for step,user in movement.trail %}<li class="list-group-item d-flex justify-content-between"><span>{{ step }}</span><span class="text-muted">{{ user }}</span></li>
+        {% empty %}<li class="list-group-item text-muted">No steps recorded yet.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
 {% endblock %}
